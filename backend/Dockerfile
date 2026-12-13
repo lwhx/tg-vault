@@ -19,7 +19,7 @@ FROM node:24-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b533
 
 ARG SOURCE_REVISION=unknown
 ARG SOURCE_VERSION=worktree
-ARG SOURCE_URL=https://github.com/hicocos/tg-vault
+ARG SOURCE_URL=https://github.com/lwhx/tg-vault
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION \
       org.opencontainers.image.version=$SOURCE_VERSION \
       org.opencontainers.image.source=$SOURCE_URL

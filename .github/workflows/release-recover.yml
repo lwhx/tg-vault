@@ -24,7 +24,7 @@ jobs:
   recover:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    if: github.repository == 'hicocos/tg-vault' && github.ref == 'refs/heads/main'
+    if: github.repository == 'lwhx/tg-vault' && github.ref == 'refs/heads/main'
     environment: release
     concurrency:
       group: tg-vault-release-production

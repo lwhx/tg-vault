@@ -52,10 +52,19 @@ EOF
   fi
 
   if [[ -e "$install_dir/.git" && -f "$install_dir/deploy/install.sh" && -f "$install_dir/docker-compose.yml" ]]; then
+    local origin
+    origin="$(git -C "$install_dir" remote get-url origin 2>/dev/null || true)"
+    case "$origin" in
+      https://github.com/lwhx/tg-vault|https://github.com/lwhx/tg-vault.git|git@github.com:lwhx/tg-vault|git@github.com:lwhx/tg-vault.git|ssh://git@github.com/lwhx/tg-vault|ssh://git@github.com/lwhx/tg-vault.git) ;;
+      *)
+        printf '现有项目的 origin 不是 lwhx/tg-vault。请确认备份后手动切换远端，再运行本安装器。\n' >&2
+        exit 1
+        ;;
+    esac
     printf '使用已有项目：%s\n' "$install_dir"
   elif [[ ! -e "$install_dir" ]]; then
     printf '正在下载 TG Vault：%s\n' "$install_dir"
-    GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch main -- https://github.com/hicocos/tg-vault.git "$install_dir"
+    GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch main -- https://github.com/lwhx/tg-vault.git "$install_dir"
   else
     printf '目标目录已存在且不是 TG Vault 源码目录：%s\n请通过 TG_VAULT_INSTALL_DIR 指定其他目录。\n' "$install_dir" >&2
     exit 1

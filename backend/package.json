@@ -1,10 +1,11 @@
 {
     "name": "tg-vault-backend",
-    "version": "3.1.0",
+    "version": "3.1.1",
     "type": "module",
     "scripts": {
         "dev": "tsx watch src/index.ts",
         "typecheck": "tsc --noEmit --pretty false",
+        "test:cfpan": "tsx --test test/cfPanMultipart.test.ts",
         "build": "esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js --packages=external && esbuild src/services/telegramUserWorker.ts --bundle --platform=node --format=esm --outfile=dist/telegramUserWorker.js --packages=external && esbuild src/scripts/login_telegram_user.ts --bundle --platform=node --format=esm --outfile=dist/scripts/login_telegram_user.js --packages=external && esbuild src/scripts/database.ts --bundle --platform=node --format=esm --outfile=dist/scripts/database.js --packages=external && esbuild src/mcp/stdio.ts --bundle --platform=node --format=esm --outfile=dist/mcp-stdio.js --packages=external && node scripts/sync_dist_schema.mjs && node scripts/sync_dist_schema.mjs --check",
         "start": "npm run build && node dist/index.js",
         "login:telegram-user": "node dist/scripts/login_telegram_user.js",

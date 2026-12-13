@@ -3,7 +3,7 @@ name: tg-vault
 services:
   # 前端（暴露到宿主机供 Nginx 反代）
   frontend:
-    image: ${TG_VAULT_FRONTEND_IMAGE:-ghcr.io/hicocos/tg-vault-frontend:latest}
+    image: ${TG_VAULT_FRONTEND_IMAGE:-ghcr.io/lwhx/tg-vault-frontend:latest}
     pull_policy: always
     container_name: tg-vault-frontend
     environment:
@@ -31,7 +31,7 @@ services:
 
   # 后端（暴露到宿主机供 Nginx 反代）
   backend:
-    image: &backend-image ${TG_VAULT_BACKEND_IMAGE:-ghcr.io/hicocos/tg-vault-backend:latest}
+    image: &backend-image ${TG_VAULT_BACKEND_IMAGE:-ghcr.io/lwhx/tg-vault-backend:latest}
     pull_policy: always
     container_name: tg-vault-backend
     ports:
@@ -82,7 +82,7 @@ services:
       - SQL_LOG_ALL=${SQL_LOG_ALL:-false}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - UPDATE_CHECK_ENABLED=${UPDATE_CHECK_ENABLED:-true}
-      - UPDATE_CHECK_REPOSITORY=${UPDATE_CHECK_REPOSITORY:-hicocos/tg-vault}
+      - UPDATE_CHECK_REPOSITORY=${UPDATE_CHECK_REPOSITORY:-lwhx/tg-vault}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_REQUIRED=${TELEGRAM_REQUIRED:-false}
       - TELEGRAM_API_ID=${TELEGRAM_API_ID:-}

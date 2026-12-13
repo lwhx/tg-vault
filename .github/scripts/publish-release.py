@@ -23,9 +23,9 @@ import tempfile
 from urllib.parse import quote
 
 
-REPOSITORY = "hicocos/tg-vault"
+REPOSITORY = "lwhx/tg-vault"
 COMPONENTS = ("backend", "frontend")
-IMAGE_REPOS = {c: f"ghcr.io/hicocos/tg-vault-{c}" for c in COMPONENTS}
+IMAGE_REPOS = {c: f"ghcr.io/lwhx/tg-vault-{c}" for c in COMPONENTS}
 PLATFORMS = {"linux/amd64", "linux/arm64"}
 TAG_RE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
@@ -563,10 +563,7 @@ class Publisher:
 
     def historical_manifest(self, release):
         raw = self.gh.asset(release, MANIFEST_NAME)
-        if raw is None:
-            path = ROOT / "deploy" / "release-bootstrap.json"
-            require(path.is_file(), "Historical release has no manifest or approved bootstrap")
-            raw = path.read_bytes()
+        require(raw is not None, "Published fork release has no release manifest")
         manifest = validate_manifest(json.loads(raw))
         require(manifest["tag"] == release["tag_name"], "Historical bootstrap/release mismatch")
         require(self.gh.tag_revision(manifest["tag"]) == manifest["revision"], "Historical Git tag moved")

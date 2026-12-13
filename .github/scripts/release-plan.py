@@ -16,7 +16,7 @@ import sys
 import urllib.error
 import urllib.request
 
-REPOSITORY = "hicocos/tg-vault"
+REPOSITORY = "lwhx/tg-vault"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -86,7 +86,7 @@ def prepare() -> dict:
         else:
             require(not requested_tag, "release_tag is only accepted for operation=release")
     if publish:
-        require(repository == REPOSITORY, "Publishing is restricted to the upstream repository")
+        require(repository == REPOSITORY, "Publishing is restricted to lwhx/tg-vault")
         require(tag.startswith("v") and bool(VERSION.fullmatch(tag[1:])),
                 "Only stable tags vX.Y.Z are supported; prereleases never update stable")
         # Fetch an exact ref, not an arbitrary command or revision expression.

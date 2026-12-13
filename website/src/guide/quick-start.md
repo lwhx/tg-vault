@@ -3,7 +3,7 @@
 ## 1. 运行安装器
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
 
 按提示填写：
@@ -58,7 +58,7 @@ curl -fsS http://127.0.0.1:51947/readyz
 先备份 `.env`、数据库和完整文件数据，步骤见[协调备份](/operations/maintenance#协调备份)。在原项目根目录运行同一条命令：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
 
 入口会复用当前项目，快进更新源码、拉取配套镜像并执行数据库迁移，然后替换前后端。地址按 Enter 保留，原有配置、密钥、数据库和文件挂载继续使用。

@@ -16,7 +16,7 @@
 ## 2. 首次安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
 
 入口需要 Bash 4+、curl 和 Git，自动下载项目到当前目录下的 `tg-vault` 并运行 `deploy/install.sh`，无需手动下载或 `cd`。通过管道执行时，向导从终端读取输入。
@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | 
 指定安装目录（当前用户需有写入权限）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | TG_VAULT_INSTALL_DIR=/opt/tg-vault bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | TG_VAULT_INSTALL_DIR=/opt/tg-vault bash
 ```
 
 在项目根目录重复执行会复用当前项目；从其他目录运行时，使用相同的 `TG_VAULT_INSTALL_DIR` 可更新已有部署。已有非项目目录不会被覆盖。`--build`、`--compat`、`--skip-source-update` 和 `--non-interactive` 可通过 `bash -s -- <参数>` 传入。
@@ -58,7 +58,7 @@ INSTALL_STORAGE_PATH=/mnt/archive/tg-vault-data \
 如果尚未下载项目，可直接运行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | CORS_ORIGIN=https://cloud.example.com VITE_API_URL=https://api.example.com INSTALL_STORAGE_PATH=/mnt/archive/tg-vault-data bash -s -- --non-interactive
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | CORS_ORIGIN=https://cloud.example.com VITE_API_URL=https://api.example.com INSTALL_STORAGE_PATH=/mnt/archive/tg-vault-data bash -s -- --non-interactive
 ```
 
 `INSTALL_STORAGE_PATH` 仅用于全新非交互安装；已有部署不会因此迁移文件。完整环境变量见[配置参考](../docs/configuration.md)。
@@ -68,13 +68,13 @@ curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | 
 安装器更新当前分支源码后，依次：
 
 1. 校验部署配置与原有 `/data` 挂载。
-2. 从同一个已公开 Release 的清单固定前后端 digest，拉取并核对版本和提交号；清单、拉取或配对校验失败时停止，不自动构建当前 main。既有 `v3.1.0` 使用限定的历史配对记录过渡。
+2. 从同一个已公开 Release 的清单固定前后端 digest，拉取并核对版本和提交号；清单、拉取或配对校验失败时停止，不自动构建当前 main。本 fork 不使用上游历史镜像配对；首次稳定版发布前只能明确选择 `--build` 源码部署。
 3. 启动并等待 PostgreSQL 健康，保留已有数据库容器。
 4. 停止旧应用，使用目标 backend 镜像执行数据库迁移；成功后替换前后端并检查健康状态。健康成功后原子保存两个镜像 pins，迁移失败时保持应用停止。
 
 健康检查默认等待 180 秒，可用 `INSTALL_HEALTH_TIMEOUT=600 ./deploy/install.sh` 调整（30–1800 秒）。强制源码构建使用 `--build`，较旧构建环境可加 `--compat`。
 
-安装器入口和参数保持兼容。`--build` 明确选择当前源码，不属于稳定发布门禁；普通升级继续使用安装器自动选择新的已公开版本。完整发布门禁与恢复机制见[发布运维说明](https://github.com/hicocos/tg-vault/blob/main/deploy/RELEASING.md)。
+安装器入口和参数保持兼容。`--build` 明确选择当前源码，不属于稳定发布门禁；普通升级继续使用安装器自动选择新的已公开版本。完整发布门禁与恢复机制见[发布运维说明](https://github.com/lwhx/tg-vault/blob/main/deploy/RELEASING.md)。
 
 手动运行 Compose 需要自行准备 `.env` 和数据库密码；密码包含 URL 保留字符时还要为连接串提供 URL 编码后的 `DB_PASSWORD_URI`，数据库原密码不变。直接 Compose 使用历史 named volume 默认值，不会执行安装器的目录选择/密钥保护逻辑。首次安装确认配置后可运行：
 
@@ -133,7 +133,7 @@ TLS 证书由宿主机或面板管理；Compose 没有 `certbot` 服务。[`ngin
 先完成[协调备份](#协调备份)，从实际项目根目录运行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
 
 安装器从 `origin` 快进更新当前分支；有本地修改、detached HEAD 或无法快进时停止。原配置、数据库和文件挂载保留，不自动迁移数据。已手动更新、固定发布源码或离线部署可使用 `--skip-source-update`。
@@ -250,3 +250,17 @@ docker compose logs --tail=200 postgres
 ### 视频拖动或断点下载返回整文件
 
 对比后端直连与公开 HTTPS 的相同 Range 请求。正常范围应返回 `206`、`Content-Range` 和对应片段；越界范围应返回 `416`。宿主机反代须显式转发 `Range`、`If-Range` 并设置 `proxy_cache off`、`proxy_buffering off`，避免继承面板全局 `proxy_cache` 后把范围请求变成整文件 `200`。仓库的 `nginx-site.conf` 已包含这些设置；修改实际站点后先 `nginx -t`，再平滑重载。
+
+
+### 从上游部署迁移到 lwhx fork
+
+先备份数据库、`.env` 和文件挂载。保留原安装目录及 Compose 项目名，确认当前分支是 `main`、工作区干净，且可快进到 fork 后，再执行：
+
+```bash
+git remote set-url origin https://github.com/lwhx/tg-vault.git
+git fetch origin
+git merge --ff-only origin/main
+bash ./deploy/install.sh
+```
+
+不能快进时停止，不要强制 reset 或删除数据卷。安装器会将旧的默认更新源 `hicocos/tg-vault` 迁移到 `lwhx/tg-vault`，显式配置的其他源保持不变。默认部署必须等待 fork 的公开 Release 及两个 GHCR 镜像可用；镜像首次创建后在 GitHub Packages 中确认可公开读取。

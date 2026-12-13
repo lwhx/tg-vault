@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 
-REPOSITORY = "hicocos/tg-vault"
+REPOSITORY = "lwhx/tg-vault"
 SOURCE = f"https://github.com/{REPOSITORY}"
 PLATFORMS = ("linux/amd64", "linux/arm64")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -85,7 +85,7 @@ def load_manifest(path):
             "The release must contain exactly backend and frontend")
     for component, spec in images.items():
         require(isinstance(spec, dict), f"Invalid {component} image record")
-        require(spec.get("repository") == f"ghcr.io/hicocos/tg-vault-{component}",
+        require(spec.get("repository") == f"ghcr.io/lwhx/tg-vault-{component}",
                 f"Unexpected {component} image repository")
         require(isinstance(spec.get("digest"), str) and DIGEST.fullmatch(spec["digest"]),
                 f"Invalid {component} image digest")

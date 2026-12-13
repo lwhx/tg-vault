@@ -37,7 +37,7 @@ BACKUP_DIR=/path/to/secure-backups ./deploy/backup.sh
 备份后，在原项目根目录运行同一条一键命令：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
 
 安装器快进更新源码，从同一已公开 Release 的清单固定两端镜像 digest，验证后停止旧应用并执行独立迁移，再替换前后端。健康成功后保存配套版本；清单或镜像失败时停止，不自动构建 main。保留原配置和挂载，不自动迁移文件。

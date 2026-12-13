@@ -1,4 +1,9 @@
 export const storageSettings = {
+    cfPanEnabled: "启用 CF-Pan 大文件兼容模式",
+    cfPanHint: "使用相同 WebDAV 账号和 HTTPS /dav 地址。大文件通过 CF-Pan API 顺序上传，分片大小由服务端决定（Google Drive 为 8 MiB）。",
+    cfPanThreshold: "分片上传阈值（MiB，1–90）",
+    cfPanRetain: "上传失败时保留本地文件",
+    cfPanRetainHint: "保留文件用于人工恢复，不会自动续传；请定期清理 cfpan-failed 目录，避免磁盘占满。",
     webdavSecurityScope: '适用于所有 WebDAV 账号，切换后立即保存。',
     callbackUnavailable: 'OAuth 授权不可用，请在服务器上配置回调地址和前端来源。',
     title: '存储设置', add: '添加存储',

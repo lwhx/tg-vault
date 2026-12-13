@@ -7,6 +7,7 @@ import { formatDateTime } from '../../i18n/format';
 import { errorMessage } from '../../services/unknownError';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { CfPanMultipartSettings, DEFAULT_CFPAN_MULTIPART, type CfPanMultipartConfig } from './CfPanMultipartSettings';
 import { ChevronDown, KeyRound, LoaderCircle, Pencil, X } from '../ui/icons';
 import './storage-account-details.css';
 
@@ -20,6 +21,7 @@ interface AccountDetails {
     fields: Record<string, string | boolean>;
     secrets: Record<string, boolean>;
     editableCredentials: string[];
+    cfPanMultipart?: CfPanMultipartConfig;
 }
 
 export function StorageAccountDetails({ account, onSaved }: { account: StorageAccount; onSaved: () => Promise<unknown> }) {
@@ -28,6 +30,7 @@ export function StorageAccountDetails({ account, onSaved }: { account: StorageAc
     const [details, setDetails] = useState<AccountDetails | null>(null);
     const [name, setName] = useState(account.name);
     const [credentials, setCredentials] = useState<Record<string, string>>({});
+    const [cfPanMultipart, setCfPanMultipart] = useState(DEFAULT_CFPAN_MULTIPART);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [loadError, setLoadError] = useState(false);
@@ -36,9 +39,12 @@ export function StorageAccountDetails({ account, onSaved }: { account: StorageAc
     const [epoch, setEpoch] = useState(0);
     const titleId = `storage-account-${account.id}`;
     const trimmedName = name.trim();
-    const invalid = !trimmedName || trimmedName.length > 100;
+    const invalid = !trimmedName || trimmedName.length > 100 || (account.type === 'webdav' && cfPanMultipart.enabled &&
+        (!Number.isInteger(cfPanMultipart.thresholdMiB) || cfPanMultipart.thresholdMiB < 1 || cfPanMultipart.thresholdMiB > 90));
     const changedCredentials = Object.fromEntries(Object.entries(credentials).filter(([, value]) => value !== ''));
-    const hasChanges = details !== null && (trimmedName !== details.name || Object.keys(changedCredentials).length > 0);
+    const cfPanChanged = account.type === 'webdav' && details !== null &&
+        JSON.stringify(cfPanMultipart) !== JSON.stringify(details.cfPanMultipart ?? DEFAULT_CFPAN_MULTIPART);
+    const hasChanges = details !== null && (trimmedName !== details.name || Object.keys(changedCredentials).length > 0 || cfPanChanged);
 
     useEffect(() => {
         if (!open) return;
@@ -53,6 +59,7 @@ export function StorageAccountDetails({ account, onSaved }: { account: StorageAc
             if (controller.signal.aborted) return;
             setDetails(data);
             setName(data.name);
+            setCfPanMultipart(data.cfPanMultipart ?? DEFAULT_CFPAN_MULTIPART);
         }).catch(() => { if (!controller.signal.aborted) setLoadError(true); })
             .finally(() => { if (!controller.signal.aborted) setLoading(false); });
         return () => controller.abort();
@@ -68,10 +75,12 @@ export function StorageAccountDetails({ account, onSaved }: { account: StorageAc
                 method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
                     ...(trimmedName !== details.name ? { name: trimmedName } : {}),
                     ...(Object.keys(changedCredentials).length ? { credentials: changedCredentials } : {}),
+                    ...(cfPanChanged ? { cfPanMultipart } : {}),
                 }),
             });
             setDetails(result.details);
             setName(result.name);
+            setCfPanMultipart(result.details.cfPanMultipart ?? DEFAULT_CFPAN_MULTIPART);
             setCredentials({});
             await onSaved();
             setSaved(true);
@@ -106,6 +115,7 @@ export function StorageAccountDetails({ account, onSaved }: { account: StorageAc
                         <input id={`${titleId}-name`} value={name} disabled={saving} maxLength={100} onChange={event => { setName(event.target.value); setSaved(false); setSaveError(null); }} aria-invalid={invalid} aria-describedby={`${titleId}-name-hint${invalid ? ` ${titleId}-name-error` : ''}`} autoComplete="off" />
                         {invalid && <p id={`${titleId}-name-error`} className="storage-account-details__error">{t('storageAccount.invalidName')}</p>}
                     </form>
+                    {account.type === 'webdav' && <CfPanMultipartSettings value={cfPanMultipart} disabled={saving} onChange={value => { setCfPanMultipart(value); setSaved(false); setSaveError(null); }} />}
                     <div className="storage-account-details__secondary">
                         <p className="storage-account-details__privacy">{t('storageAccount.privacy')}</p>
                         <details className="storage-account-details__disclosure">

@@ -16,12 +16,13 @@ import { cn } from '../../lib/utils';
 import { SettingsField } from './SettingsPresentation';
 import { LocalStorageLocation } from './LocalStorageLocation';
 import { StorageAccountDetails } from './StorageAccountDetails';
+import { CfPanMultipartSettings, DEFAULT_CFPAN_MULTIPART } from './CfPanMultipartSettings';
 import './storage-settings.css';
 
 const PROVIDERS = ['webdav', 's3', 'aliyun_oss', 'onedrive', 'google_drive', 'openlist'] as const;
 type Provider = typeof PROVIDERS[number];
 type StorageTarget = { id: string; name: string; provider: Provider | 'local' };
-const EMPTY_DRAFT = { name: '', url: '', username: '', password: '', rootPath: '/', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', forcePathStyle: false, clientId: '', clientSecret: '', tenantId: 'common', sharedDriveId: '' };
+const EMPTY_DRAFT = { name: '', url: '', username: '', password: '', rootPath: '/', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', forcePathStyle: false, clientId: '', clientSecret: '', tenantId: 'common', sharedDriveId: '', cfPanMultipart: DEFAULT_CFPAN_MULTIPART };
 type DeletePreview = { account: StorageAccount; confirmationToken: string; impact: StorageDeleteImpact };
 
 export function StorageSettings({ config, loadError, storageStats, onReload, onRefreshStats, onOpenTasksForAccount, onToggleWebdavSecurity, savingWebdavSecurity }: {
@@ -143,7 +144,7 @@ export function StorageSettings({ config, loadError, storageStats, onReload, onR
         try {
             if (provider === 's3') await fileApi.addS3Account(draft.name.trim(), draft.url.trim(), draft.region.trim(), draft.accessKeyId.trim(), draft.accessKeySecret, draft.bucket.trim(), draft.forcePathStyle);
             else if (provider === 'aliyun_oss') await fileApi.addAliyunOSSAccount(draft.name.trim(), draft.region.trim(), draft.accessKeyId.trim(), draft.accessKeySecret, draft.bucket.trim());
-            else if (provider === 'webdav') await fileApi.addWebDAVAccount(draft.name.trim(), draft.url.trim(), draft.username, draft.password);
+            else if (provider === 'webdav') await fileApi.addWebDAVAccount(draft.name.trim(), draft.url.trim(), draft.username, draft.password, draft.cfPanMultipart);
             else await fileApi.addOpenListAccount(draft.name.trim(), draft.url.trim(), draft.rootPath.trim() || '/', draft.username, draft.password);
             added = true;
             await onReload();
@@ -293,9 +294,10 @@ export function StorageSettings({ config, loadError, storageStats, onReload, onR
                                 {provider === 's3' && <label className="st-checkbox"><input type="checkbox" checked={draft.forcePathStyle} onChange={event => setDraft(previous => ({ ...previous, forcePathStyle: event.target.checked }))} /><span>{t('storageSettings.pathStyle')}<small>{t('storageSettings.pathStyleHint')}</small></span></label>}
                             </> : <>
                                 {provider === 'openlist' && <SettingsField label={t('storageSettings.rootPath')}><input name="rootPath" value={draft.rootPath} placeholder="/" onChange={event => setDraft(previous => ({ ...previous, rootPath: event.target.value }))} /><span className="st-field-help">{t('settings.openlist.rootHint')}</span></SettingsField>}
-                                <SettingsField label={t(provider === 'webdav' ? 'storageSettings.optionalUsername' : 'storageSettings.username')}><input name="username" required={provider === 'openlist'} value={draft.username} onChange={event => setDraft(previous => ({ ...previous, username: event.target.value }))} autoComplete="username" autoCapitalize="none" spellCheck={false} /></SettingsField><SettingsField label={t(provider === 'webdav' ? 'storageSettings.optionalPassword' : 'storageSettings.password')}><input name="password" required={provider === 'openlist'} type="password" value={draft.password} onChange={event => setDraft(previous => ({ ...previous, password: event.target.value }))} autoComplete="new-password" /></SettingsField>
+                                <SettingsField label={t(provider === 'webdav' ? 'storageSettings.optionalUsername' : 'storageSettings.username')}><input name="username" required={provider === 'openlist' || (provider === 'webdav' && draft.cfPanMultipart.enabled)} value={draft.username} onChange={event => setDraft(previous => ({ ...previous, username: event.target.value }))} autoComplete="username" autoCapitalize="none" spellCheck={false} /></SettingsField><SettingsField label={t(provider === 'webdav' ? 'storageSettings.optionalPassword' : 'storageSettings.password')}><input name="password" required={provider === 'openlist' || (provider === 'webdav' && draft.cfPanMultipart.enabled)} type="password" value={draft.password} onChange={event => setDraft(previous => ({ ...previous, password: event.target.value }))} autoComplete="new-password" /></SettingsField>
                             </>}
                         </>}
+                        {provider === 'webdav' && <CfPanMultipartSettings value={draft.cfPanMultipart} onChange={cfPanMultipart => setDraft(previous => ({ ...previous, cfPanMultipart }))} />}
                         {isOAuth && !callbackUrl && <p className="st-notice is-error" role="status">{t('storageSettings.callbackUnavailable')}</p>}
                         <details className="st-setup-help"><summary><BookOpen size={16} aria-hidden="true" />{t('storageSettings.setupHelp')}<ChevronDown size={15} aria-hidden="true" /></summary><div>{isOAuth ? <><p>{t(provider === 'onedrive' ? 'storageSettings.oneDriveGuide' : 'storageSettings.googleGuide')}</p><a href={provider === 'onedrive' ? 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade' : 'https://console.cloud.google.com/apis/credentials'} target="_blank" rel="noopener noreferrer">{t('storageSettings.openConsole')}<ArrowRight size={14} aria-hidden="true" /></a>{callbackUrl && <><p>{t('storageSettings.callback')}</p><code>{callbackUrl}</code></>}</> : <p>{t(`storageSettings.setup.${provider}`)}</p>}<a href="https://tgvault.pages.dev/storage/" target="_blank" rel="noopener noreferrer">{t('storageSettings.guide')}<ArrowRight size={14} aria-hidden="true" /></a></div></details>
                         <p className="st-privacy"><ShieldCheck size={16} aria-hidden="true" />{t(isOAuth ? 'storageSettings.oauthDefaultHint' : 'storageSettings.addDefaultHint')}</p>

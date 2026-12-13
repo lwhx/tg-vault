@@ -19,8 +19,10 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 REPOSITORY = "lwhx/tg-vault"
@@ -116,6 +118,25 @@ def command(argv, data=None, timeout=120):
     return result.stdout
 
 
+class NoUploadRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ReleaseError("Unexpected release asset upload redirect")
+
+
+def await_readback(read, predicate, message):
+    """Bounded read-only retries; GitHub read endpoints may lag after writes."""
+    for attempt in range(6):
+        try:
+            value = read()
+            if predicate(value):
+                return value
+        except ReleaseError:
+            pass
+        if attempt < 5:
+            time.sleep(min(2 ** attempt, 8))
+    raise ReleaseError(message)
+
+
 class GitHub:
     def api(self, path, method="GET", payload=None):
         argv = ["gh", "api", "--method", method, path,
@@ -187,38 +208,52 @@ class GitHub:
         if old is not None:
             require(old == data, f"Existing asset differs: {name}; use a new version")
             return
-        error = None
-        with tempfile.TemporaryDirectory(prefix="tgvault-release-") as temp:
-            path = Path(temp) / name
-            path.write_bytes(data)
-            try:
-                command(["gh", "release", "upload", release["tag_name"], str(path),
-                         "--repo", REPOSITORY])
-            except ReleaseError as exc:
-                error = exc
-        # Reconcile a timeout before deciding whether the upload failed. No clobber.
-        actual = self.asset(self.release(release["id"]), name)
-        require(actual == data, f"Asset upload/read-back failed for {name}: {error or 'mismatch'}")
+        # Address drafts by numeric ID, not by an unpublished Git tag.
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        require(bool(token), "GitHub authentication is required for asset upload")
+        url = f"https://uploads.github.com/repos/{REPOSITORY}/releases/{int(release['id'])}/assets?name={quote(name, safe='')}"
+        request = Request(url, data=data, method="POST", headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/octet-stream",
+            "User-Agent": "tg-vault-release-publisher",
+        })
+        try:
+            with build_opener(NoUploadRedirect()).open(request, timeout=120) as response:
+                require(response.status == 201, "Unexpected asset upload status")
+        except (HTTPError, URLError, OSError, ReleaseError):
+            # A timeout may mean the upload committed; only read back, never clobber.
+            pass
+        await_readback(lambda: self.asset(self.release(release["id"]), name),
+                       lambda actual: actual == data,
+                       f"Asset upload/read-back failed for {name}; inspect the draft")
 
     def draft(self, tag, revision, body):
+        def matches(value):
+            return (isinstance(value, dict) and type(value.get("id")) is int
+                    and value["id"] > 0 and value.get("tag_name") == tag
+                    and value.get("draft") is True and value.get("prerelease") is False
+                    and value.get("target_commitish") == revision)
+
         release = self.by_tag(tag)
-        if release:
-            require(release["draft"], f"{tag} is already published")
-            return release
-        try:
-            self.api(self.endpoint("releases"), "POST", {
-                "tag_name": tag, "target_commitish": revision, "name": tag,
-                "body": body, "draft": True, "prerelease": False, "make_latest": "false",
-            })
-        except ReleaseError:
-            # POST may have committed even when the response was lost.
-            release = self.by_tag(tag)
-            require(release is not None and release["draft"],
-                    f"Could not reconcile draft creation for {tag}; no image tags were changed")
-            return release
-        release = self.by_tag(tag)
-        require(release is not None and release["draft"], "Draft creation did not verify")
-        return release
+        if release is not None:
+            require(matches(release), f"Existing draft {tag} has a different identity or is already published")
+        else:
+            try:
+                release = self.api(self.endpoint("releases"), "POST", {
+                    "tag_name": tag, "target_commitish": revision, "name": tag,
+                    "body": body, "draft": True, "prerelease": False, "make_latest": "false",
+                })
+            except ReleaseError:
+                # Never POST twice after an ambiguous result.
+                release = None
+            if not matches(release):
+                release = await_readback(lambda: self.by_tag(tag), matches,
+                                         f"Could not reconcile draft creation for {tag}; no image tags were changed")
+        release_id = release["id"]
+        return await_readback(lambda: self.release(release_id), matches,
+                              f"Draft {tag} could not be verified by ID {release_id}")
 
     def publish(self, release_id):
         # Visibility and latest selection are submitted in the same API operation.
@@ -227,14 +262,12 @@ class GitHub:
                 "draft": False, "prerelease": False, "make_latest": "true",
             })
         except ReleaseError:
-            release = self.release(release_id)
-            if release["draft"]:
-                raise
-        release = self.release(release_id)
-        require(not release["draft"] and not release["prerelease"], "Release is not published")
-        latest = self.latest()
-        require(latest is not None and latest["id"] == release_id,
-                "Release is published but latest selector is not verified; do not undo it blindly")
+            pass  # Reconcile a possibly committed PATCH by read-back.
+        await_readback(lambda: self.release(release_id),
+                       lambda r: r["draft"] is False and r["prerelease"] is False,
+                       "Release publication did not verify")
+        await_readback(self.latest, lambda r: r is not None and r["id"] == release_id,
+                       "Release is published but latest selector is not verified; do not undo it blindly")
 
     def select_latest(self, release_id):
         release = self.release(release_id)
@@ -243,11 +276,9 @@ class GitHub:
         try:
             self.api(self.endpoint(f"releases/{int(release_id)}"), "PATCH", {"make_latest": "true"})
         except ReleaseError:
-            actual = self.latest()
-            if actual is None or actual["id"] != release_id:
-                raise
-        actual = self.latest()
-        require(actual is not None and actual["id"] == release_id, "Latest selector read-back failed")
+            pass
+        await_readback(self.latest, lambda r: r is not None and r["id"] == release_id,
+                       "Latest selector read-back failed")
 
 
 class Registry:
@@ -334,14 +365,22 @@ class Publisher:
         validate_manifest(journal["manifest"])
         require(journal["target_tag"] == journal["manifest"]["tag"], "Journal target mismatch")
         require(type(journal["target_release_id"]) is int, "Invalid journal target release")
-        require(type(journal["before_latest"]["id"]) is int, "Journal has no rollback baseline")
+        baseline = journal["before_latest"]
+        first_release = baseline is None
+        require((first_release and journal["operation"] == "publish")
+                or (isinstance(baseline, dict) and type(baseline.get("id")) is int
+                    and baseline["id"] > 0 and isinstance(baseline.get("tag"), str)),
+                "Invalid release journal baseline")
         expected = self.change_specs(journal["manifest"], journal["operation"])
         require(len(journal["changes"]) == len(expected), "Journal change count mismatch")
         for change, spec in zip(journal["changes"], expected):
             require(all(change.get(k) == v for k, v in spec.items()), "Invalid journal image target")
             require(change.get("before") is None or DIGEST_RE.fullmatch(change["before"]),
                     "Invalid journal baseline digest")
-            if change["tag"] == "latest":
+            if first_release:
+                require(change["before"] in (None, change["after"]),
+                        "First-release journal may not overwrite an unrelated image")
+            elif change["tag"] == "latest":
                 require(change["before"] is not None, "A latest baseline is required")
         return journal
 
@@ -401,15 +440,24 @@ class Publisher:
 
     def snapshot(self, manifest, operation, control, target):
         previous = self.gh.latest()
-        require(previous is not None and not previous["draft"] and not previous["prerelease"],
-                "Existing stable Release baseline required; bootstrap a fresh repository explicitly")
+        first_release = previous is None
+        if first_release:
+            require(operation == "publish", "Cannot roll back before the first stable release")
+            require(not any(not r["draft"] and not r["prerelease"] for r in self.gh.releases()),
+                    "Published releases exist but latest is missing; manual recovery required")
+        else:
+            require(not previous["draft"] and not previous["prerelease"],
+                    "Existing latest is not a stable release")
         changes = self.change_specs(manifest, operation)
         for change in changes:
             change["before"] = self.registry.digest(change["repository"], change["tag"])
             if not change["mutable"]:
                 require(change["before"] in (None, change["after"]),
                         f"Refusing to overwrite immutable image tag {change['tag']}")
-            if change["tag"] == "latest":
+            if first_release:
+                require(change["before"] in (None, change["after"]),
+                        f"First release must not overwrite unrelated image tag {change['tag']}")
+            elif change["tag"] == "latest":
                 require(change["before"] is not None, "Both current latest images are required for recovery")
         return {"schema_version": 1, "repository": REPOSITORY, "operation": operation,
                 "control_release_id": control["id"], "control_tag": control["tag_name"],
@@ -417,7 +465,7 @@ class Publisher:
                 "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
                 "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "local"),
-                "before_latest": {"id": previous["id"], "tag": previous["tag_name"]},
+                "before_latest": None if first_release else {"id": previous["id"], "tag": previous["tag_name"]},
                 "manifest": manifest, "changes": changes}
 
     def apply(self, journal):
@@ -440,10 +488,41 @@ class Publisher:
         self.gh.upload(control, RESOLVED_NAME, canonical(marker))
         return marker
 
+    def reconcile_first_release(self, control, journal, target, latest):
+        """With no stable baseline, recover forward from the durable verified pair."""
+        require(journal["operation"] == "publish" and target["tag_name"] == journal["target_tag"]
+                and not target["prerelease"], "Invalid first-release recovery target")
+        require(latest is None or latest["id"] == target["id"],
+                "Another release owns latest; first-release recovery remains blocked")
+        require(all(r["draft"] or r["prerelease"] or r["id"] == target["id"]
+                    for r in self.gh.releases()),
+                "Another stable release exists; first-release recovery remains blocked")
+        manifest = journal["manifest"]
+        raw = self.gh.asset(target, MANIFEST_NAME)
+        require(raw is not None and same_release(validate_manifest(json.loads(raw)), manifest),
+                "First-release manifest does not match the journal")
+        for name in SBOM_NAMES:
+            raw = self.gh.asset(target, name)
+            require(raw is not None and json.loads(raw).get("bomFormat") == "CycloneDX",
+                    f"First-release SBOM missing or invalid: {name}")
+        require(self.gh.tag_revision(journal["target_tag"]) == manifest["revision"],
+                "First-release Git tag moved")
+        self.gh.check_main_ancestor(manifest["revision"])
+        self.registry.verify_images(manifest)
+        self.apply(journal)
+        if target["draft"]:
+            self.gh.publish(target["id"])
+        else:
+            self.gh.select_latest(target["id"])
+        self.resolve(control, journal, "published")
+        return {"status": "published", "tag": journal["target_tag"]}
+
     def reconcile(self, control, journal):
         """Read remote state before compensation; safe after an interrupted PUT/PATCH."""
         target = self.gh.release(journal["target_release_id"])
         latest = self.gh.latest()
+        if journal["before_latest"] is None:
+            return self.reconcile_first_release(control, journal, target, latest)
         require(latest is not None, "Cannot reconcile latest selector; recovery remains blocked")
         if journal["operation"] == "publish" and not target["draft"]:
             # The visibility commit point was crossed. Never undo published content.
@@ -499,8 +578,13 @@ class Publisher:
         self.gh.upload(control, JOURNAL_NAME, canonical(journal))
         try:
             latest = self.gh.latest()
-            require(latest is not None and latest["id"] == journal["before_latest"]["id"],
-                    "Latest selector changed after the recovery snapshot")
+            if journal["before_latest"] is None:
+                require(latest is None, "A stable release appeared after the first-release snapshot")
+                require(not any(not r["draft"] and not r["prerelease"] for r in self.gh.releases()),
+                        "A stable release appeared after the first-release snapshot")
+            else:
+                require(latest is not None and latest["id"] == journal["before_latest"]["id"],
+                        "Latest selector changed after the recovery snapshot")
             self.apply(journal)
             require(self.gh.tag_revision(journal["target_tag"]) == journal["manifest"]["revision"],
                     "Git tag moved while publishing")

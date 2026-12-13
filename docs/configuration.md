@@ -81,7 +81,7 @@ Web 与分片上传按原样接收文件名，`%20` 等字符不会作为 URL �
 | `SQL_LOG_SLOW_MS` | `500` | 慢查询日志阈值 |
 | `SQL_LOG_ALL` | `false` | 全量 SQL 日志，仅排障时按需启用 |
 | `UPDATE_CHECK_ENABLED` | `true` | 是否向 GitHub 查询新版本；设为 `false` 关闭自动检测 |
-| `UPDATE_CHECK_REPOSITORY` | `hicocos/tg-vault` | 更新检测使用的公开 GitHub 仓库，格式为 `owner/repo` |
+| `UPDATE_CHECK_REPOSITORY` | `lwhx/tg-vault` | 更新检测使用的公开 GitHub 仓库，格式为 `owner/repo` |
 
 不要公开原始日志、请求头、数据库导出或调试归档。提供问题报告前，移除凭证、session、用户/聊天标识、文件名和私有服务器路径。
 
@@ -201,4 +201,4 @@ OAuth 提供方登记的 redirect URI 必须与 Web 设置页显示的一致：O
 
 Google Drive 的 CF-Pan 驱动不暴露已提交偏移，不能保证逐片断点续传或跨重启恢复。暂时性错误只对尚未发送最后一片的已初始化会话尝试一次新会话；最终分片结果不明时刷新目录核对同名唯一文件及大小，不盲目创建另一份文件。远端不提供原子 create-only multipart，避免其他客户端同时写入相同路径。上传失败保留本地文件（默认开启，仅兼容模式）：原文件通过同一文件系统的硬链接保存在 `UPLOAD_DIR` 同级 `cfpan-failed/upload-*`（默认 `/data/cfpan-failed`），含 `source` 和无凭据的 `metadata.json`，用于人工恢复，不是自动重试队列。取消任务不新增保留文件。硬链接失败会记录警告；请核对远端状态后人工恢复并清理保留目录，避免占满磁盘。
 
-使用本 fork 的源码构建部署时，在现有部署目录保留 `.env` 和数据卷，使用 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。默认安装器和官方镜像仍来自上游，不包含 fork 私有改动。
+使用本 fork 的源码构建部署时，在现有部署目录保留 `.env` 和数据卷，使用 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。稳定安装器和更新检测现使用本 fork 自己发布的配对镜像；首次发布前请明确使用源码构建。

@@ -1,3 +1,10 @@
+# v3.1.1
+
+Fork release (`lwhx/tg-vault`)
+
+- WebDAV 可按账号启用 CF-Pan 大文件兼容模式：默认 90 MiB 阈值、Google Drive 顺序分片、上传校验和失败本地保留。
+- 独立的 GHCR 前后端镜像、版本发布、安装与更新检查；保留配对验证和回滚门禁。
+
 # v3.1.0
 
 2026-12-02 · [版本差异](https://github.com/hicocos/tg-vault/compare/v3.0.0...v3.1.0)

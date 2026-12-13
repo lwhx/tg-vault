@@ -6,7 +6,7 @@
 
 稳定版本的唯一自动发布路径是 `Validate and release containers` 工作流。它依次完成固定源码、质量检查、前后端候选镜像、双平台配对验证、运行验收、镜像晋级，最后公开 GitHub Release。
 
-主分支和 PR 只验证，不更新 `latest`、版本镜像或 Release。公开 Release 的含义是：两个架构的两个镜像均已验证，清单和 SBOM 已上传，所有正式镜像标签已读回确认。GitHub Release 是安装器选择稳定版本的提交点。
+主分支和 PR 的原发布工作流只验证，不更新 `latest`、版本镜像或 Release。独立的版本请求工作流仅在 main 上的 `deploy/fork-release.json` 变更或被手动触发时创建对应版本 tag，并显式调用完整发布门禁。公开 Release 的含义是：两个架构的两个镜像均已验证，清单和 SBOM 已上传，所有正式镜像标签已读回确认。GitHub Release 是安装器选择稳定版本的提交点。
 
 两份 GHCR 镜像之间没有跨仓库原子事务；兼容用的两个 `latest` 仍有短暂更新窗口。因此默认安装器一次解析已公开 Release，再把前后端固定为同一清单的两个 digest。不要把“依次写两个 latest”当成强一致部署。
 
@@ -22,7 +22,8 @@
 | `.github/scripts/smoke-release.sh` | 使用临时网络、卷、空数据库运行镜像配对验收 |
 | `.github/scripts/publish-release.py` | 持久 journal、晋级、最后发布、失败补偿与恢复 |
 | `deploy/release-manifest.py` | 安装器清单解析、镜像验证和两个 pins 的原子落盘 |
-| `deploy/release-bootstrap.json` | 仅供已有 `v3.1.0` 过渡使用的明确镜像配对 |
+| `deploy/fork-release.json` | 仅在有意发布 fork 新版本时更新的版本标记 |
+| `.github/workflows/prepare-fork-release.yml` | 在 main 上验证版本，创建不可移动的 tag 并显式调用原发布门禁 |
 
 这些是维护中的发布/部署执行代码。独立测试、故障注入脚本和验证报告仍保留在仓库外，遵循项目文件边界。
 
@@ -37,7 +38,7 @@
 | main 上手动 `operation=release` | 发布指定的现有稳定 tag | 同上 |
 | main 上手动 recover / rollback | 恢复已记录事务，或回退稳定渠道 | 与最终发布相同 |
 
-仅支持严格的稳定版本 `vX.Y.Z`。`v3.2.0-rc.1`、带 build metadata 的 tag、前导零等均拒绝进入稳定渠道。Fork 的 tag 不允许写入上游。
+仅支持严格的稳定版本 `vX.Y.Z`。`v3.2.0-rc.1`、带 build metadata 的 tag、前导零等均拒绝进入稳定渠道。只允许 lwhx/tg-vault 的版本 tag 写入 lwhx 命名空间，不会写入上游。
 
 手动 release 必须从 `main` 工作流发起；tag 对应提交必须位于 `main` 的历史上。所有后续 job 均 checkout 已解析的完整 SHA，不能在构建和晋级之间重新取最新 main。晋级前和公开前再次核对远端 tag 未被移动。
 
@@ -104,7 +105,7 @@ candidate-<完整commit>-<run_id>-<run_attempt>
 ## 安装与升级保持原入口
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
 
 已有目录也继续使用：
@@ -129,9 +130,7 @@ API 失联、清单丢失、镜像拉取失败或配对错误默认停止。显�
 
 ### 首个受门禁控制的版本之前
 
-既有 `v3.1.0` 没有新清单，不能因此让所有现有安装立即失败。本仓库包含唯一的过渡记录：成功 run `46692526317`、源码 `09c2457bd764932d66dad413ba25c6f1a992058b`、两个明确的 index digest。
-
-仅当 latest 恰为已公开的 `v3.1.0` 且没有清单资产时使用它；仍须检查远端 tag 与实际镜像。其他版本缺清单、清单损坏或下载失败都不回退。该记录不修改历史 Release、tag 或镜像，也不代表历史镜像包含后续 main 的修复。首次新版发布后默认自动改用新 Release 清单。
+本 fork 没有历史官方配对，不接受上游 v3.1.0 的清单或 digest。首次稳定发布前，普通安装会停止；需主动选择 `--build` 才能部署源码。所有正式版本必须有本 fork 的 release-manifest.json。
 
 ## 失败处理与持久恢复
 
@@ -170,11 +169,11 @@ gh workflow run release-recover.yml --ref main \
 
 ## 回滚稳定渠道
 
-目标必须为已公开稳定 Release，有有效 manifest，或是唯一获准的历史 `v3.1.0` 记录。回滚仍校验 tag/SHA、两个平台和 OCI 版本，再复用已有 digest。
+目标必须为本 fork 已公开稳定 Release，并有有效 manifest。回滚仍校验 tag/SHA、两个平台和 OCI 版本，再复用已有 digest。
 
 ```bash
 gh workflow run release-recover.yml --ref main \
-  -f operation=rollback -f tag=v3.1.0
+  -f operation=rollback -f tag=v3.1.1
 ```
 
 该操作仅修改两个 `latest` 及 GitHub 的 latest Release selector。它不删除坏版本，不移动 Git tag，不修改 Release assets，不改 major/minor 别名，不连接服务器。固定版本用户和跟随 major/minor 的用户需要明确选择其他版本；不能暗示他们自动回滚。后续正常发版仍使用高于历史最高版本的新版本号。
@@ -196,12 +195,12 @@ gh workflow run release-recover.yml --ref main \
 ```bash
 actionlint .github/workflows/docker-publish.yml .github/workflows/release-recover.yml
 bash -n deploy/install.sh deploy/install-runtime.sh .github/scripts/smoke-release.sh
-python3 deploy/release-manifest.py validate deploy/release-bootstrap.json
+python3 deploy/release-manifest.py validate /path/to/release-manifest.json
 ```
 
 main / PR 自动运行 schema、依赖审计、后端类型与构建、前端 lint 与构建，以及两个组件双架构构建；不登录 GHCR、不推送镜像或创建 Release。
 
-发布执行脚本、清单解析器或本验收工作流变更进入 main 时，会自动对当前已公开的配套镜像做验收。维护者也可单独运行以下工作流。它固定一次 Release 选择，在两个独立 runner 中使用临时数据库执行真实验收，只有 contents/packages 读取权限：
+首次发布后，维护者可单独运行以下工作流，对当前已公开的配套镜像做验收。它固定一次 Release 选择，在两个独立 runner 中使用临时数据库执行真实验收，只有 contents/packages 读取权限：
 
 ```bash
 gh workflow run release-verify.yml --ref main
@@ -249,3 +248,10 @@ bash .github/scripts/smoke-release.sh /绝对路径/release-manifest.json linux/
 - [Docker index/config 检查](https://docs.docker.com/reference/cli/docker/buildx/imagetools/inspect/)
 
 GitHub 当前文档还提供 `queue: max`。本工作流使用被 actionlint 1.7.12 识别的默认单 pending 语法；若后续启用多项排队，仍必须保留 SemVer 检查和持久恢复，不能把队列顺序当成版本顺序。
+
+
+## Fork 独立发版请求
+
+本仓库的镜像固定为 `ghcr.io/lwhx/tg-vault-backend` 与 `ghcr.io/lwhx/tg-vault-frontend`。有意发布新版本时，同时修改两端 package 与 lockfile 根版本、CHANGELOG 对应标题及 `deploy/fork-release.json`，经 PR 合入 main。版本请求工作流只在该标记发生变更（或手动 Run workflow）时创建/校验准确的 tag，再显式 dispatch 原发布工作流；不会移动已有 tag，不会跳过质量检查或镜像晋级验证。普通 main 提交及上游同步不自动发布。
+
+首次 GHCR 推送后需在 GitHub Packages 确认两个包可供匿名拉取（如果为私有，调整包可见性或在部署机预先认证）。此设置属于 GitHub 包权限，不由本仓库 YAML 假装自动完成。只有完整发布成功后再使用普通安装命令。

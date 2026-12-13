@@ -7,7 +7,7 @@
 **Self-Hosted Telegram Multi-Account File Transfer, Channel Subscription & Multi-Cloud Archiving Platform**
 
 <p>
-  <a href="https://github.com/hicocos/tg-vault/releases"><img src="https://img.shields.io/badge/release-v3.1.0-326fe8?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/lwhx/tg-vault/releases"><img src="https://img.shields.io/github/v/release/lwhx/tg-vault?style=flat-square" alt="Release" /></a>
   <a href="https://tgvault.pages.dev/"><img src="https://img.shields.io/badge/docs-tgvault.pages.dev-27a979?style=flat-square" alt="Documentation" /></a>
   <img src="https://img.shields.io/badge/docker-ready-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker" />
   <img src="https://img.shields.io/badge/MCP-AI_Agent-6e56cf?style=flat-square" alt="MCP Ready" />
@@ -24,7 +24,7 @@
   <a href="#storage-backends">Storage Backends</a> ·
   <a href="#bot-commands">Bot Commands</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/hicocos/tg-vault/releases">Releases</a>
+  <a href="https://github.com/lwhx/tg-vault/releases">Releases</a>
 </p>
 
 </div>
@@ -54,8 +54,11 @@
 Run the one-line command to install or update interactively:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
+
+> This fork uses independent GHCR images under `lwhx`. Before the first stable fork release, use the explicit `--build` option for source deployment; the stable installer never falls back to upstream images.
+
 
 The wizard automatically generates configuration, runs database migrations, and starts the services. See the [deployment guide](https://tgvault.pages.dev/guide/quick-start) for details.
 

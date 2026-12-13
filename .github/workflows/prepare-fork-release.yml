@@ -1,0 +1,66 @@
+# Only an explicit version-marker change (or manual request) requests publication.
+# Stable images are still published solely by docker-publish.yml after all its gates.
+name: Request fork stable release
+'on':
+  push:
+    branches:
+    - main
+    paths:
+    - deploy/fork-release.json
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: tg-vault-fork-release-request
+  cancel-in-progress: false
+jobs:
+  request:
+    if: github.repository == 'lwhx/tg-vault' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify requested stable version
+      id: version
+      run: |
+        python3 - <<'PY'
+        import json, os, re
+        from pathlib import Path
+        request = json.loads(Path('deploy/fork-release.json').read_text())
+        version = request.get('version')
+        if set(request) != {'version'} or not isinstance(version, str) or not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', version):
+            raise SystemExit('Invalid fork release version')
+        for component in ('backend', 'frontend'):
+            package = json.loads(Path(component, 'package.json').read_text())
+            lock = json.loads(Path(component, 'package-lock.json').read_text())
+            if any(item != version for item in (package.get('version'), lock.get('version'), lock.get('packages', {}).get('', {}).get('version'))):
+                raise SystemExit('Package/lockfile versions disagree with the requested version')
+        tag = 'v' + version
+        if not re.search(r'^# ' + re.escape(tag) + r'\s*$', Path('CHANGELOG.md').read_text(), re.MULTILINE):
+            raise SystemExit('Missing release changelog heading')
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+            out.write('tag=' + tag + '\n')
+        PY
+    - name: Create or verify the exact tag and invoke release gate
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ steps.version.outputs.tag }}
+      run: |
+        set -Eeuo pipefail
+        sha="$(git rev-parse HEAD)"
+        [[ "$sha" == "$GITHUB_SHA" ]]
+        [[ "$sha" == "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" ]]
+        if git show-ref --verify --quiet "refs/tags/$TAG"; then
+          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$sha" ]] || {
+            echo "Existing tag targets another commit; never move a release tag." >&2
+            exit 1
+          }
+        else
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$sha" > /dev/null
+        fi
+        gh workflow run docker-publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=release -f "release_tag=$TAG"

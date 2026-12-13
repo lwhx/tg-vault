@@ -7,7 +7,7 @@
 **自托管的 Telegram 多账号文件转存、频道订阅与多云归档平台**
 
 <p>
-  <a href="https://github.com/hicocos/tg-vault/releases"><img src="https://img.shields.io/badge/release-v3.1.0-326fe8?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/lwhx/tg-vault/releases"><img src="https://img.shields.io/github/v/release/lwhx/tg-vault?style=flat-square" alt="Release" /></a>
   <a href="https://tgvault.pages.dev/"><img src="https://img.shields.io/badge/docs-tgvault.pages.dev-27a979?style=flat-square" alt="Documentation" /></a>
   <img src="https://img.shields.io/badge/docker-ready-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker" />
   <img src="https://img.shields.io/badge/MCP-AI_Agent-6e56cf?style=flat-square" alt="MCP Ready" />
@@ -24,7 +24,7 @@
   <a href="#存储支持">存储支持</a> ·
   <a href="#bot-常用命令">Bot 命令</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="https://github.com/hicocos/tg-vault/releases">Releases</a>
+  <a href="https://github.com/lwhx/tg-vault/releases">Releases</a>
 </p>
 
 </div>
@@ -54,8 +54,11 @@
 一行命令完成交互式安装（已有部署执行同一命令即可更新）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hicocos/tg-vault/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lwhx/tg-vault/main/install.sh | bash
 ```
+
+> 本 fork 使用独立镜像 `ghcr.io/lwhx/tg-vault-backend` 与 `ghcr.io/lwhx/tg-vault-frontend`。首次稳定版本发布前可明确使用 `--build` 进行源码部署；正式安装不回退到上游镜像。CF-Pan 兼容模式见 [配置参考](docs/configuration.md#cf-pan-webdav-大文件兼容模式)。
+
 
 安装向导会自动生成配置、迁移数据库并启动容器。更多说明见[在线部署教程](https://tgvault.pages.dev/guide/quick-start)。
 

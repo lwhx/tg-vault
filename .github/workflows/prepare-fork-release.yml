@@ -33,7 +33,8 @@ jobs:
         from pathlib import Path
         request = json.loads(Path('deploy/fork-release.json').read_text())
         version = request.get('version')
-        if set(request) != {'version'} or not isinstance(version, str) or not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', version):
+        retry = request.get('retry_existing_tag', False)
+        if set(request) - {'version', 'retry_existing_tag'} or type(retry) is not bool or not isinstance(version, str) or not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', version):
             raise SystemExit('Invalid fork release version')
         for component in ('backend', 'frontend'):
             package = json.loads(Path(component, 'package.json').read_text())
@@ -45,22 +46,30 @@ jobs:
             raise SystemExit('Missing release changelog heading')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
             out.write('tag=' + tag + '\n')
+            out.write('retry=' + str(retry).lower() + '\n')
         PY
     - name: Create or verify the exact tag and invoke release gate
       env:
         GH_TOKEN: ${{ github.token }}
         TAG: ${{ steps.version.outputs.tag }}
+        RETRY_EXISTING: ${{ steps.version.outputs.retry }}
       run: |
         set -Eeuo pipefail
         sha="$(git rev-parse HEAD)"
         [[ "$sha" == "$GITHUB_SHA" ]]
         [[ "$sha" == "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" ]]
         if git show-ref --verify --quiet "refs/tags/$TAG"; then
-          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$sha" ]] || {
+          tagged_sha="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          if [[ "$RETRY_EXISTING" == true ]]; then
+            git merge-base --is-ancestor "$tagged_sha" "$sha"
+            # release-plan checks the tagged package versions, changelog and
+            # unpublished state again. Never change the existing tag.
+          elif [[ "$tagged_sha" != "$sha" ]]; then
             echo "Existing tag targets another commit; never move a release tag." >&2
             exit 1
-          }
+          fi
         else
+          [[ "$RETRY_EXISTING" == false ]] || { echo "Retry requires an existing tag" >&2; exit 1; }
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$sha" > /dev/null
         fi
         gh workflow run docker-publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=release -f "release_tag=$TAG"

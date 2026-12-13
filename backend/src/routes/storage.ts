@@ -27,6 +27,8 @@ import { logOperationalEvent } from '../services/operationalEvents.js';
 import { webDestructiveConfirmationStore } from '../services/webDestructiveConfirmation.js';
 import { buildStorageDeletePreviewQueries } from '../services/storageDeletePreview.js';
 import { StorageProbeError, StorageAccountUpdateError, storageManager } from '../services/storage.js';
+import { normalizeCfPanMultipartConfig } from '../utils/cfPanConfig.js';
+import { parseCfPanWebdavUrl } from '../services/cfPanMultipart.js';
 import { getTelegramUserClientStatus } from '../services/telegramUserClientStatus.js';
 import { getTelegramBotStatus } from '../services/telegramBotStatus.js';
 import { formatBytes } from '../utils/fileMetadata.js';
@@ -1011,7 +1013,7 @@ router.post('/config/s3', requireAuth, async (req: Request, res: Response) => {
 // 添加 WebDAV 存储配置
 router.post('/config/webdav', requireAuth, async (req: Request, res: Response) => {
     try {
-        const { name, url, username, password } = req.body;
+        const { name, url, username, password, cfPanMultipart } = req.body;
 
         if (!name || !url) {
             return res.status(400).json({ error: '缺少必要参数 (名称和 URL)' });
@@ -1027,8 +1029,18 @@ router.post('/config/webdav', requireAuth, async (req: Request, res: Response) =
             return sendStorageEndpointValidationError(res, error);
         }
 
+        let compatibility;
+        try {
+            compatibility = normalizeCfPanMultipartConfig(cfPanMultipart);
+            if (compatibility.enabled) {
+                parseCfPanWebdavUrl(url);
+                if (typeof username !== 'string' || !username || typeof password !== 'string' || !password) {
+                    throw new Error('CF-Pan compatibility requires the WebDAV username and password');
+                }
+            }
+        } catch (error) { return res.status(400).json({ error: (error as Error).message }); }
         const { storageManager } = await import('../services/storage.js');
-        const accountId = await storageManager.addWebDAVAccount(name, url, username, password);
+        const accountId = await storageManager.addWebDAVAccount(name, url, username, password, compatibility);
 
         res.json({ success: true, message: 'WebDAV 存储账户已添加', accountId });
     } catch (error) {

@@ -1,4 +1,9 @@
 export const storageSettings = {
+    cfPanEnabled: "Enable CF-Pan large-file compatibility",
+    cfPanHint: "Uses the same WebDAV account and HTTPS /dav URL. Large files use sequential CF-Pan API uploads with server-selected parts (8 MiB for Google Drive).",
+    cfPanThreshold: "Multipart threshold (MiB, 1–90)",
+    cfPanRetain: "Retain local files on upload failure",
+    cfPanRetainHint: "Retained files are for manual recovery, not automatic resume. Clean the cfpan-failed directory to avoid filling the disk.",
     webdavSecurityScope: 'This setting applies to all WebDAV accounts and is saved immediately.',
     callbackUnavailable: 'OAuth is unavailable. Configure the callback and frontend origins on the server.',
     title: 'Storage settings', add: 'Add storage',

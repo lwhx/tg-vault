@@ -34,6 +34,8 @@ import { randomUUID } from 'node:crypto';
 import { buildStorageAccountDetails, editableStorageCredentials } from '../utils/storageAccountDetails.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { trackUploadProgress } from './storage/uploadProgress.js';
+import { CfPanMultipartClient, retainFailedCfPanUpload } from './cfPanMultipart.js';
+import { normalizeCfPanMultipartConfig, type CfPanMultipartConfig } from '../utils/cfPanConfig.js';
 
 export class StorageQuotaCooldownError extends Error {
     provider: string;
@@ -387,6 +389,7 @@ export class WebDAVStorageProvider implements IStorageProvider {
     name = 'webdav';
     private client: WebDAVClient;
     private authenticationReady = false;
+    private readonly cfPanClient?: CfPanMultipartClient;
 
     constructor(
         public id: string,
@@ -404,7 +407,9 @@ export class WebDAVStorageProvider implements IStorageProvider {
         private probeTimeoutMs = (() => {
             return configuredStorageProbeTimeoutMs();
         })(),
+        private readonly cfPanMultipart: CfPanMultipartConfig = normalizeCfPanMultipartConfig(),
     ) {
+        if (cfPanMultipart.enabled) this.cfPanClient = new CfPanMultipartClient(url, username, password, requestTimeoutMs);
         this.client = createClient(url, {
             username: username,
             password: password,
@@ -443,6 +448,9 @@ export class WebDAVStorageProvider implements IStorageProvider {
                 'WebDAV probe',
                 this.probeTimeoutMs,
             );
+            if (this.cfPanClient) await this.withRequestTimeout(
+                signal => this.cfPanClient!.probe(signal), 'CF-Pan API probe', this.probeTimeoutMs,
+            );
             this.authenticationReady = true;
         } catch (error) {
             throw storageProbeError(this.name, error);
@@ -468,13 +476,32 @@ export class WebDAVStorageProvider implements IStorageProvider {
         try {
             if (!this.authenticationReady && (this.username || this.password)) await this.probe();
             options?.signal?.throwIfAborted();
-            const size = options?.onProgress ? (await fs.promises.stat(tempPath)).size : 0;
+            const size = this.cfPanClient || options?.onProgress ? (await fs.promises.stat(tempPath)).size : 0;
             const remotePath = folder ? `${folder}/${fileName}` : fileName;
             if (folder) {
                 await this.withRequestTimeout(
                     signal => this.client.createDirectory(`/${folder}`, { recursive: true, signal }),
                     'WebDAV create directory',
                 );
+            }
+            if (this.cfPanClient && size >= this.cfPanMultipart.thresholdMiB * 1024 * 1024) {
+                try {
+                    await this.withRequestTimeout(async signal => {
+                        const uploadSignal = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
+                        await this.cfPanClient!.upload(tempPath, remotePath, size, _mimeType, { ...options, signal: uploadSignal });
+                    }, 'CF-Pan multipart upload', this.uploadTimeoutMs);
+                } catch (error) {
+                    if (this.cfPanMultipart.retainFailed && !options?.signal?.aborted) {
+                        try {
+                            const recovery = await retainFailedCfPanUpload(tempPath, this.id, remotePath);
+                            console.warn('[CF-Pan] Failed upload source retained for manual recovery:', recovery);
+                        } catch {
+                            console.warn('[CF-Pan] Could not retain upload source (check volume and free space)');
+                        }
+                    }
+                    throw error;
+                }
+                return remotePath;
             }
             await this.withRequestTimeout(
                 async signal => {
@@ -1466,7 +1493,8 @@ export class StorageManager {
             case 'aliyun_oss': return new AliyunOSSStorageProvider(id, config.region, config.accessKeyId, config.accessKeySecret, config.bucket);
             case 's3': return new S3StorageProvider(id, config.endpoint, config.region, config.accessKeyId, config.accessKeySecret,
                 config.bucket, config.forcePathStyle || false);
-            case 'webdav': return new WebDAVStorageProvider(id, config.url, config.username, config.password);
+            case 'webdav': return new WebDAVStorageProvider(id, config.url, config.username, config.password,
+                undefined, undefined, undefined, normalizeCfPanMultipartConfig(config.cfPanMultipart));
             case 'openlist': return new OpenListStorageProvider(id, config.baseUrl, config.rootPath || '/', config.username, config.password);
             case 'google_drive': return new GoogleDriveStorageProvider(id, config.clientId, config.clientSecret, config.refreshToken,
                 config.redirectUri, config.sharedDriveId);
@@ -1489,8 +1517,8 @@ export class StorageManager {
 
     private async updateAccountConfiguration(accountId: string, input: unknown) {
         const invalid = (message: string): never => { throw new StorageAccountUpdateError(400, message); };
-        if (!isRecord(input) || Object.keys(input).some(key => key !== 'name' && key !== 'credentials') || !Object.keys(input).length) {
-            invalid('仅允许修改显示名称和认证信息');
+        if (!isRecord(input) || Object.keys(input).some(key => key !== 'name' && key !== 'credentials' && key !== 'cfPanMultipart') || !Object.keys(input).length) {
+            invalid('仅允许修改显示名称、认证信息和 CF-Pan 兼容设置');
         }
         const patch = input as Record<string, unknown>;
         let name: string | undefined;
@@ -1501,6 +1529,7 @@ export class StorageManager {
         }
         if (Object.hasOwn(patch, 'credentials') && !isRecord(patch.credentials)) invalid('认证信息须为字段对象');
         const credentials = (patch.credentials ?? {}) as Record<string, unknown>;
+        const cfPanPatch = Object.hasOwn(patch, 'cfPanMultipart');
         const client = await pool.connect();
         let replacement: IStorageProvider | null = null;
         let row: any;
@@ -1516,11 +1545,18 @@ export class StorageManager {
             }
             const nonEmpty = Object.entries(credentials).filter(([, value]) => value !== '') as Array<[string, string]>;
             let config = row.config;
-            if (nonEmpty.length) {
+            if (nonEmpty.length || cfPanPatch) {
                 const current = decryptStorageConfig(row.config);
-                const updates = Object.fromEntries(nonEmpty.filter(([key, value]) => current[key] !== value));
+                const updates: Record<string, unknown> = Object.fromEntries(nonEmpty.filter(([key, value]) => current[key] !== value));
                 credentialsUpdated = Object.keys(updates).length > 0;
-                if (credentialsUpdated) {
+                if (cfPanPatch) {
+                    if (row.type !== 'webdav') invalid('CF-Pan 兼容设置仅适用于 WebDAV 账户');
+                    try {
+                        const next = normalizeCfPanMultipartConfig(patch.cfPanMultipart);
+                        if (JSON.stringify(next) !== JSON.stringify(normalizeCfPanMultipartConfig(current.cfPanMultipart))) updates.cfPanMultipart = next;
+                    } catch (error) { invalid((error as Error).message); }
+                }
+                if (Object.keys(updates).length) {
                     config = { ...row.config, ...encryptStorageConfig(updates), credentialRevision: randomUUID() };
                     const decrypted = decryptStorageConfig(config);
                     let globalSecret = '';
@@ -1528,17 +1564,21 @@ export class StorageManager {
                         const secretRow = (await client.query("SELECT value FROM system_settings WHERE key='onedrive_client_secret'")).rows[0];
                         globalSecret = secretRow?.value ? decryptSettingValue('onedrive_client_secret', secretRow.value) : '';
                     }
-                    replacement = this.createAccountProvider(row.id, row.type, decrypted, globalSecret);
+                    try { replacement = this.createAccountProvider(row.id, row.type, decrypted, globalSecret); }
+                    catch (error) {
+                        if (row.type === 'webdav') invalid((error as Error).message);
+                        throw error;
+                    }
                     if (!replacement) invalid('该存储类型不支持更新认证信息');
                 }
             }
-            changed = credentialsUpdated || (name !== undefined && name !== row.name);
+            changed = replacement !== null || (name !== undefined && name !== row.name);
             if (changed) {
                 row = (await client.query(`UPDATE storage_accounts SET name=$2, config=$3::jsonb, updated_at=NOW(),
                     last_probe_status=CASE WHEN $4 THEN NULL ELSE last_probe_status END,
                     last_probe_error=CASE WHEN $4 THEN NULL ELSE last_probe_error END,
                     last_probed_at=CASE WHEN $4 THEN NULL ELSE last_probed_at END WHERE id=$1 RETURNING *`,
-                [accountId, name ?? row.name, JSON.stringify(config), credentialsUpdated])).rows[0];
+                [accountId, name ?? row.name, JSON.stringify(config), replacement !== null])).rows[0];
             }
             await client.query('COMMIT');
         } catch (error) {
@@ -1879,10 +1919,10 @@ export class StorageManager {
         return targetId;
     }
 
-    async addWebDAVAccount(name: string, url: string, username?: string, password?: string) {
-        const candidate = new WebDAVStorageProvider('probe', url, username, password);
+    async addWebDAVAccount(name: string, url: string, username?: string, password?: string, cfPanMultipart = normalizeCfPanMultipartConfig()) {
+        const candidate = new WebDAVStorageProvider('probe', url, username, password, undefined, undefined, undefined, cfPanMultipart);
         await candidate.probe();
-        const config = JSON.stringify(encryptStorageConfig({ url, username, password }));
+        const config = JSON.stringify(encryptStorageConfig({ url, username, password, cfPanMultipart }));
 
         const res = await query(
             `INSERT INTO storage_accounts (type, name, config, is_active, last_probe_status, last_probe_error, last_probed_at)
@@ -1892,7 +1932,7 @@ export class StorageManager {
         const targetId = res.rows[0].id;
         console.log(`[StorageManager] Added new WebDAV account: ${targetId}`);
 
-        const webdav = new WebDAVStorageProvider(targetId, url, username, password);
+        const webdav = new WebDAVStorageProvider(targetId, url, username, password, undefined, undefined, undefined, cfPanMultipart);
         this.providers.set(`webdav:${targetId}`, webdav);
 
         return targetId;

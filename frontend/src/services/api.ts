@@ -961,8 +961,8 @@ class FileAPI {
     }
 
     // 添加 WebDAV 账户
-    async addWebDAVAccount(name: string, url: string, username?: string, password?: string): Promise<{ success: boolean; message: string; accountId: string }> {
-        return postStorageAccount('/api/storage/config/webdav', { name, url, username, password }, 'WebDAV');
+    async addWebDAVAccount(name: string, url: string, username?: string, password?: string, cfPanMultipart?: { enabled: boolean; thresholdMiB: number; retainFailed: boolean }): Promise<{ success: boolean; message: string; accountId: string }> {
+        return postStorageAccount('/api/storage/config/webdav', { name, url, username, password, cfPanMultipart }, 'WebDAV');
     }
 
     // 添加 OpenList 原生存储账户

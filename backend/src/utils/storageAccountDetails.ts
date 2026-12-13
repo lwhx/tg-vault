@@ -1,4 +1,5 @@
 import { decryptCredential, isEncryptedCredential } from './credentialCrypto.js';
+import { normalizeCfPanMultipartConfig } from './cfPanConfig.js';
 
 interface ProviderFields {
     fields: readonly string[];
@@ -94,5 +95,6 @@ export function buildStorageAccountDetails(row: StorageAccountDetailsRow) {
         fields,
         secrets,
         editableCredentials: editableStorageCredentials(row.type),
+        ...(row.type === 'webdav' ? { cfPanMultipart: normalizeCfPanMultipartConfig(config.cfPanMultipart) } : {}),
     };
 }

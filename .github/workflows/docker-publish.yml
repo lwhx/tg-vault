@@ -111,6 +111,7 @@ jobs:
         npm audit --omit=dev --audit-level=moderate
         npm run schema:check
         npm run typecheck
+        npm run test:cfpan
         npm run build
     - name: Verify frontend
       working-directory: frontend

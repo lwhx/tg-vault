@@ -193,3 +193,12 @@ OAuth 提供方登记的 redirect URI 必须与 Web 设置页显示的一致：O
 ## 本地开发
 
 开发环境、数据库 CLI、回归检查与公开发布检查见[开发与发布](development.md)。请使用独立克隆和开发数据库，不在生产部署目录安装依赖或运行生成命令。
+
+
+### CF-Pan WebDAV 大文件兼容模式
+
+对使用公开 HTTPS `https://pan.example.com/dav/`（可带用户可见子目录）的 WebDAV 账户，在添加账户或「详情 / 编辑」开启 CF-Pan 大文件兼容模式。默认关闭，既有账户和文件索引不迁移。达到阈值（默认 90 MiB，可设 1–90 MiB）使用同站 `/api/fs/multipart/*`，小文件、目录、下载、预览、删除仍走 WebDAV。需要相同的 CF-Pan 登录凭据、可访问的 `/api` 路由及支持 multipart 的目标挂载，不需重新授权 Google Drive。分片大小取服务端返回值（Google Drive 为 8 MiB），严格顺序发送，不允许跨站重定向或内网/HTTP API。
+
+Google Drive 的 CF-Pan 驱动不暴露已提交偏移，不能保证逐片断点续传或跨重启恢复。暂时性错误只对尚未发送最后一片的已初始化会话尝试一次新会话；最终分片结果不明时刷新目录核对同名唯一文件及大小，不盲目创建另一份文件。远端不提供原子 create-only multipart，避免其他客户端同时写入相同路径。上传失败保留本地文件（默认开启，仅兼容模式）：原文件通过同一文件系统的硬链接保存在 `UPLOAD_DIR` 同级 `cfpan-failed/upload-*`（默认 `/data/cfpan-failed`），含 `source` 和无凭据的 `metadata.json`，用于人工恢复，不是自动重试队列。取消任务不新增保留文件。硬链接失败会记录警告；请核对远端状态后人工恢复并清理保留目录，避免占满磁盘。
+
+使用本 fork 的源码构建部署时，在现有部署目录保留 `.env` 和数据卷，使用 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。默认安装器和官方镜像仍来自上游，不包含 fork 私有改动。

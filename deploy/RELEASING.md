@@ -40,7 +40,7 @@
 
 仅支持严格的稳定版本 `vX.Y.Z`。`v3.2.0-rc.1`、带 build metadata 的 tag、前导零等均拒绝进入稳定渠道。只允许 lwhx/tg-vault 的版本 tag 写入 lwhx 命名空间，不会写入上游。
 
-手动 release 必须从 `main` 工作流发起；tag 对应提交必须位于 `main` 的历史上。所有后续 job 均 checkout 已解析的完整 SHA，不能在构建和晋级之间重新取最新 main。晋级前和公开前再次核对远端 tag 未被移动。
+手动 release 必须从 `main` 工作流发起；tag 对应提交必须位于 `main` 的历史上。应用构建、manifest 和运行验收 checkout 已解析的 tag 完整 SHA；发布脚本使用同一次工作流固定的可信提交 SHA，允许在 main 上以修复后的发布脚本重新发布未公开的旧 tag，镜像源码仍固定不变。晋级前和公开前再次核对远端 tag 未被移动。
 
 顶层权限是 `contents:read`。PR 和普通 CI 无 package 写权限；checkout 不持久化凭据；Actions 固定完整 commit SHA；Node 固定 `24.22.3`，runner 固定 `ubuntu-24.04`。SBOM 使用该 Node 工具链内的 `npm sbom`，不临时下载未指定版本的 npx 包。
 
@@ -255,3 +255,8 @@ GitHub 当前文档还提供 `queue: max`。本工作流使用被 actionlint 1.7
 本仓库的镜像固定为 `ghcr.io/lwhx/tg-vault-backend` 与 `ghcr.io/lwhx/tg-vault-frontend`。有意发布新版本时，同时修改两端 package 与 lockfile 根版本、CHANGELOG 对应标题及 `deploy/fork-release.json`，经 PR 合入 main。版本请求工作流只在该标记发生变更（或手动 Run workflow）时创建/校验准确的 tag，再显式 dispatch 原发布工作流；不会移动已有 tag，不会跳过质量检查或镜像晋级验证。普通 main 提交及上游同步不自动发布。
 
 首次 GHCR 推送后需在 GitHub Packages 确认两个包可供匿名拉取（如果为私有，调整包可见性或在部署机预先认证）。此设置属于 GitHub 包权限，不由本仓库 YAML 假装自动完成。只有完整发布成功后再使用普通安装命令。
+
+
+### 首次发布与草稿读取延迟
+
+首次 fork 发布不要求历史 Release 或历史 latest 镜像。若无已公开稳定版本，且任何已有目标镜像标签均不存在或已指向本次验证的 digest，可写入 `before_latest: null` 的持久 journal 并按原门禁晋级。首次发布中断时没有旧稳定基线，不伪造回滚：保留未公开草稿和 journal，使用 `Recover or roll back release channel` 的 `recover` 操作按同一经过验收的镜像配对向前完成，或在发现外部冲突时停止；不删除 registry digest。后续正常发布仍要求旧 latest 配对并支持补偿回滚。草稿创建后按数值 Release ID 有界重试读取，上传资产也按 ID 操作，避免按未公开 tag 查找失败。若首次发布尚未写 journal（如 v3.1.1 草稿创建失败），可在 `deploy/fork-release.json` 明确设置 `retry_existing_tag: true` 重新运行现有未公开 tag，不能移动它。新版本请移除此字段或设 false。旧 tag 工作流历史失败任务不要直接重跑，应从 main 运行 Request fork stable release。

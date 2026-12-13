@@ -93,6 +93,9 @@ jobs:
         for script in install.sh deploy/*.sh .github/scripts/*.sh; do
           bash -n "$script"
         done
+        if [[ -f .github/scripts/test_publish_release.py ]]; then
+          python3 .github/scripts/test_publish_release.py
+        fi
     - name: Use matching PostgreSQL dump client
       env:
         POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
@@ -308,7 +311,7 @@ jobs:
     - smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.quality.result == 'success' && needs.candidates.result
+    if: ${{ !cancelled() && github.repository == 'lwhx/tg-vault' && needs.plan.outputs.publish == 'true' && needs.quality.result == 'success' && needs.candidates.result
       == 'success' && needs.manifest.result == 'success' && needs.smoke.result == 'success' }}
     environment: release
     concurrency:
@@ -318,10 +321,14 @@ jobs:
       contents: write
       packages: write
     steps:
+    # The application source stays pinned to the release tag; manual retries
+    # use the publisher from the same trusted workflow revision on main.
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
-        ref: ${{ needs.plan.outputs.sha }}
+        ref: ${{ github.sha }}
         persist-credentials: false
+    - name: Test publisher state transitions
+      run: python3 .github/scripts/test_publish_release.py
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         name: release-manifest-${{ github.run_id }}-${{ github.run_attempt }}

@@ -22,7 +22,7 @@ FROM nginx:1.31.9-alpine@sha256:90b6bd2aec278b16b98221d64deb1d6d35d164567f507ab0
 
 ARG SOURCE_REVISION=unknown
 ARG SOURCE_VERSION=worktree
-ARG SOURCE_URL=https://github.com/hicocos/tg-vault
+ARG SOURCE_URL=https://github.com/lwhx/tg-vault
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION \
       org.opencontainers.image.version=$SOURCE_VERSION \
       org.opencontainers.image.source=$SOURCE_URL

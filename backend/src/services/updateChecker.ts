@@ -1,7 +1,7 @@
 import type { QueryResult } from 'pg';
 import { query } from '../db/index.js';
 
-export const DEFAULT_UPDATE_REPOSITORY = 'hicocos/tg-vault';
+export const DEFAULT_UPDATE_REPOSITORY = 'lwhx/tg-vault';
 export const UPDATE_STATE_KEY = 'update_checker_state_v1';
 const MAX_RELEASE_NOTES_LENGTH = 600;
 const REQUEST_TIMEOUT_MS = 5_000;

@@ -3,14 +3,8 @@
 name: Verify published image pair
 'on':
   workflow_dispatch: {}
-  push:
-    branches:
-    - main
-    paths:
-    - .github/scripts/**
-    - .github/workflows/release-verify.yml
-    - deploy/release-manifest.py
-    - deploy/release-bootstrap.json
+  # A new fork has no published pair until its first stable release.
+  # Candidate images are already verified by the release workflow.
 permissions:
   contents: read
   packages: read
@@ -21,7 +15,7 @@ jobs:
   manifest:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    if: github.repository == 'hicocos/tg-vault' && github.ref == 'refs/heads/main'
+    if: github.repository == 'lwhx/tg-vault' && github.ref == 'refs/heads/main'
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:

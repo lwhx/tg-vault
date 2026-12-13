@@ -62,7 +62,15 @@ update_source() {
   [[ -d .git ]] || return 0
   command -v git >/dev/null 2>&1 || return 0
 
-  local branch before after
+  local branch before after origin
+  origin="$(git remote get-url origin 2>/dev/null || true)"
+  case "$origin" in
+    https://github.com/lwhx/tg-vault|https://github.com/lwhx/tg-vault.git|git@github.com:lwhx/tg-vault|git@github.com:lwhx/tg-vault.git|ssh://git@github.com/lwhx/tg-vault|ssh://git@github.com/lwhx/tg-vault.git) ;;
+    *)
+      echo 'origin 不是 lwhx/tg-vault；请确认备份后手动切换远端，避免拉取上游代码。' >&2
+      exit 1
+      ;;
+  esac
   branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
   if [[ -z "$branch" ]]; then
     echo "当前处于 detached HEAD，无法自动更新分支。" >&2
@@ -307,6 +315,13 @@ fi
 upsert_env CORS_ORIGIN "$CORS_ORIGIN_VALUE"
 upsert_env VITE_API_URL "$VITE_API_URL_VALUE"
 upsert_env MCP_PUBLIC_URL "$MCP_PUBLIC_URL_VALUE"
+# Migrate the previous upstream default only; preserve an explicitly custom repository.
+UPDATE_CHECK_REPOSITORY_VALUE="$(read_env UPDATE_CHECK_REPOSITORY)"
+if [[ -z "$UPDATE_CHECK_REPOSITORY_VALUE" || "$UPDATE_CHECK_REPOSITORY_VALUE" == 'hicocos/tg-vault' ]]; then
+  UPDATE_CHECK_REPOSITORY_VALUE='lwhx/tg-vault'
+  upsert_env UPDATE_CHECK_REPOSITORY "$UPDATE_CHECK_REPOSITORY_VALUE"
+fi
+export UPDATE_CHECK_REPOSITORY="$UPDATE_CHECK_REPOSITORY_VALUE"
 if [[ "$created_env" == true ]]; then
   upsert_env COOKIE_SECURE true
   upsert_env COOKIE_SECURE_FORCE true

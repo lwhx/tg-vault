@@ -197,9 +197,9 @@ jobs:
         context: ./${{ matrix.component }}
         push: true
         platforms: linux/amd64,linux/arm64
-        tags: ghcr.io/hicocos/tg-vault-${{ matrix.component }}:${{ needs.plan.outputs.candidate_tag }}
+        tags: ghcr.io/lwhx/tg-vault-${{ matrix.component }}:${{ needs.plan.outputs.candidate_tag }}
         labels: |
-          org.opencontainers.image.source=https://github.com/hicocos/tg-vault
+          org.opencontainers.image.source=https://github.com/lwhx/tg-vault
           org.opencontainers.image.revision=${{ needs.plan.outputs.sha }}
           org.opencontainers.image.version=${{ needs.plan.outputs.version }}
         build-args: |

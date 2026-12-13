@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-REPOSITORY = 'hicocos/tg-vault'
+REPOSITORY = 'lwhx/tg-vault'
 API = 'https://api.github.com/repos/' + REPOSITORY
 SOURCE = 'https://github.com/' + REPOSITORY
 MANIFEST_NAME = 'release-manifest.json'
@@ -166,14 +166,8 @@ def resolve_release():
         manifest = validate_manifest(request_json(
             API + '/releases/assets/' + str(asset['id']), 'application/octet-stream'), tag)
     else:
-        # One explicit, audited migration bridge. Missing assets for every
-        # other release are a publication failure, never a reason to use main.
-        require(tag == 'v3.1.0', 'published release is missing release-manifest.json; installation stopped')
-        manifest = validate_manifest(read_json(Path(__file__).with_name('release-bootstrap.json')), tag)
-        require(manifest['revision'] == '09c2457bd764932d66dad413ba25c6f1a992058b'
-                and manifest['run_id'] == '46692526317' and manifest['run_attempt'] == '1',
-                'historical bootstrap metadata mismatch')
-        print('Using the audited v3.1.0 bootstrap image pair.', file=sys.stderr)
+        # The fork has no historical official image pair. Never substitute upstream images.
+        raise ReleaseError('Published fork release is missing release-manifest.json; installation stopped')
     require(tag_revision(tag) == manifest['revision'], 'release tag changed or disagrees with its image manifest')
     print('Selected published release id=%d tag=%s revision=%s' %
           (release['id'], tag, manifest['revision']), file=sys.stderr)
